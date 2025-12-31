@@ -121,6 +121,38 @@ export default function TabHomeScreen() {
     if (Number.isNaN(d.getTime())) return "";
     return d.toLocaleDateString();
   }
+  function startOfDay(d: Date) {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+  
+  function getStatus(iso?: string) {
+    if (!iso) return { label: "NO DATE", kind: "nodate" as const, daysLeft: null as number | null };
+  
+    const today = startOfDay(new Date()).getTime();
+    const exp = startOfDay(new Date(iso)).getTime();
+  
+    const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+  
+    if (diffDays < 0) return { label: "EXPIRED", kind: "expired" as const, daysLeft: diffDays };
+    if (diffDays <= 7) return { label: "DUE SOON", kind: "soon" as const, daysLeft: diffDays };
+    return { label: "OK", kind: "ok" as const, daysLeft: diffDays };
+  }
+  
+  function chipStyle(kind: "expired" | "soon" | "ok" | "nodate") {
+    // simple, readable styles (no fancy colors)
+    switch (kind) {
+      case "expired":
+        return { backgroundColor: "#ffe8e8", borderColor: "#ffb3b3", color: "#b00020" };
+      case "soon":
+        return { backgroundColor: "#fff4e5", borderColor: "#ffd19a", color: "#7a4a00" };
+      case "ok":
+        return { backgroundColor: "#eaffea", borderColor: "#baf0ba", color: "#0b5d1e" };
+      case "nodate":
+      default:
+        return { backgroundColor: "#f2f2f2", borderColor: "#e2e2e2", color: "#444" };
+    }
+  }
+  
 
   function quickSetExpiry(daysFromNow: number) {
     const d = new Date();
@@ -142,24 +174,39 @@ export default function TabHomeScreen() {
   }
 
   function renderItem({ item }: { item: DueItem }) {
+    const status = getStatus(item.expiryDate);
+    const cs = chipStyle(status.kind);
+  
     return (
       <Pressable
-          onPress={() => openEdit(item)}
-          onLongPress={() => deleteItem(item.id)}
-          style={styles.card}
-        >
+        onPress={() => openEdit(item)}
+        onLongPress={() => deleteItem(item.id)}
+        style={styles.card}
+      >
         <View style={{ flex: 1 }}>
-          <Text style={styles.cardTitle}>{item.title}</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.cardTitle}>{item.title}</Text>
+  
+            <View style={[styles.chip, { backgroundColor: cs.backgroundColor, borderColor: cs.borderColor }]}>
+              <Text style={[styles.chipText, { color: cs.color }]}>{status.label}</Text>
+            </View>
+          </View>
+  
           {!!item.note && <Text style={styles.cardNote}>{item.note}</Text>}
+  
           {!!item.expiryDate && (
-            <Text style={styles.cardMeta}>Expiry: {formatDate(item.expiryDate)}</Text>
+            <Text style={styles.cardMeta}>
+              Expiry: {formatDate(item.expiryDate)}
+              {typeof status.daysLeft === "number" && status.daysLeft >= 0 ? ` • ${status.daysLeft} day(s) left` : ""}
+            </Text>
           )}
         </View>
-
+  
         {!!item.imageUri && <Image source={{ uri: item.imageUri }} style={styles.thumb} />}
       </Pressable>
     );
   }
+  
 
 
   async function saveItem() {
@@ -442,4 +489,21 @@ const styles = StyleSheet.create({
   },
   dateRowLabel: { fontWeight: "600" },
   dateRowValue: { opacity: 0.7 },  
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  chip: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  chipText: {
+    fontSize: 11,
+    fontWeight: "800",
+  },
+  
 });
