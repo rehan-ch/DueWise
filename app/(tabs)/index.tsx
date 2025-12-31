@@ -1,6 +1,9 @@
+import { chipStyle, colors, gradients, styles } from "@/styles/index.styles";
+import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import DateTimePicker, { DateTimePickerEvent } from "@react-native-community/datetimepicker";
 import * as ImagePicker from "expo-image-picker";
+import { LinearGradient } from "expo-linear-gradient";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -15,7 +18,6 @@ import {
 } from "react-native";
 import "react-native-get-random-values";
 import { v4 as uuidv4 } from "uuid";
-import { chipStyle, styles } from "./index.styles";
 
 type DueItem = {
   id: string;
@@ -161,6 +163,13 @@ export default function TabHomeScreen() {
   function renderItem({ item }: { item: DueItem }) {
     const status = getStatus(item.expiryDate);
     const cs = chipStyle(status.kind);
+    const accentColor = status.kind === "expired" 
+      ? colors.danger 
+      : status.kind === "soon" 
+      ? colors.warning 
+      : status.kind === "ok" 
+      ? colors.success 
+      : colors.textLight;
   
     return (
       <Pressable
@@ -168,26 +177,66 @@ export default function TabHomeScreen() {
         onLongPress={() => deleteItem(item.id)}
         style={styles.card}
       >
-        <View style={{ flex: 1 }}>
-          <View style={styles.titleRow}>
-            <Text style={styles.cardTitle}>{item.title}</Text>
-  
+        {/* Left accent bar */}
+        <View style={[styles.cardAccent, { backgroundColor: accentColor }]} />
+        
+        {/* Main content */}
+        <View style={styles.cardContent}>
+          {/* Header with title and status chip */}
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle} numberOfLines={2}>{item.title}</Text>
             <View style={[styles.chip, { backgroundColor: cs.backgroundColor, borderColor: cs.borderColor }]}>
               <Text style={[styles.chipText, { color: cs.color }]}>{status.label}</Text>
             </View>
           </View>
   
-          {!!item.note && <Text style={styles.cardNote}>{item.note}</Text>}
+          {/* Body with note */}
+          {!!item.note && (
+            <View style={styles.cardBody}>
+              <Text style={styles.cardNote} numberOfLines={2}>{item.note}</Text>
+            </View>
+          )}
   
+          {/* Footer with expiry info */}
           {!!item.expiryDate && (
-            <Text style={styles.cardMeta}>
-              Expiry: {formatDate(item.expiryDate)}
-              {typeof status.daysLeft === "number" && status.daysLeft >= 0 ? ` • ${status.daysLeft} day(s) left` : ""}
-            </Text>
+            <View style={styles.cardFooter}>
+              <View style={styles.cardMeta}>
+                <Ionicons name="calendar-outline" size={14} color={colors.textLight} />
+                <Text style={styles.cardMeta}>
+                  {formatDate(item.expiryDate)}
+                </Text>
+              </View>
+              {typeof status.daysLeft === "number" && status.daysLeft >= 0 && (
+                <View style={styles.cardMeta}>
+                  <Ionicons 
+                    name={status.daysLeft <= 7 ? "time-outline" : "checkmark-circle-outline"} 
+                    size={14} 
+                    color={status.daysLeft <= 7 ? colors.warning : colors.success} 
+                  />
+                  <Text style={[styles.cardMeta, { color: status.daysLeft <= 7 ? colors.warning : colors.success }]}>
+                    {status.daysLeft} day{status.daysLeft !== 1 ? "s" : ""} left
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+          
+          {!item.expiryDate && (
+            <View style={styles.cardFooter}>
+              <View style={styles.cardMeta}>
+                <Ionicons name="information-circle-outline" size={14} color={colors.textLight} />
+                <Text style={styles.cardMeta}>No expiry date set</Text>
+              </View>
+            </View>
           )}
         </View>
   
-        {!!item.imageUri && <Image source={{ uri: item.imageUri }} style={styles.thumb} />}
+        {/* Image thumbnail */}
+        {!!item.imageUri && (
+          <View style={styles.cardImageContainer}>
+            <Image source={{ uri: item.imageUri }} style={styles.thumb} />
+          </View>
+        )}
       </Pressable>
     );
   }
@@ -254,7 +303,28 @@ export default function TabHomeScreen() {
 
   return (
     <View style={styles.container}>
-      <Text style={styles.header}>DueWise</Text>
+      <View style={styles.headerContainer}>
+        <View style={styles.headerRow}>
+          <LinearGradient
+            colors={gradients.primary}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.headerIconContainer}
+          >
+            <Ionicons name="time" size={30} color="#fff" />
+          </LinearGradient>
+          <View style={styles.headerTextContainer}>
+            <Text style={styles.header}>DueWise</Text>
+            <Text style={styles.headerSubtitle}>Stay on top of your deadlines</Text>
+          </View>
+        </View>
+        <LinearGradient
+          colors={gradients.primary}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={[styles.headerGradientLine, { width: 100 }]}
+        />
+      </View>
 
       <FlatList
         data={sortedItems}
@@ -262,15 +332,30 @@ export default function TabHomeScreen() {
         renderItem={renderItem}
         contentContainerStyle={[
           styles.listContent,
-          sortedItems.length === 0 && { flex: 1, justifyContent: "center" },
+          sortedItems.length === 0 && styles.emptyContainer,
         ]}
-        ListEmptyComponent={<Text style={styles.emptyText}>No entries yet. Tap + to add one.</Text>}
+        ListEmptyComponent={
+          <View style={styles.emptyContainer}>
+            <Ionicons name="document-text-outline" size={64} color={colors.textLight} style={styles.emptyIcon} />
+            <Text style={styles.emptyText}>No entries yet</Text>
+            <Text style={styles.emptySubtext}>Tap the + button to add your first item</Text>
+          </View>
+        }
       />
 
-      {/* Add button bottom-left */}
-      <TouchableOpacity style={styles.fab} onPress={openAdd}>
-        <Text style={styles.fabText}>＋</Text>
-      </TouchableOpacity>
+      {/* Add button centered with gradient */}
+      <View style={styles.fabContainer}>
+        <TouchableOpacity onPress={openAdd} activeOpacity={0.8}>
+          <LinearGradient
+            colors={gradients.fab}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.fab}
+          >
+            <Text style={styles.fabText}>＋</Text>
+          </LinearGradient>
+        </TouchableOpacity>
+      </View>
 
       {/* Add modal */}
       <Modal visible={addOpen} animationType="slide" transparent>
@@ -336,7 +421,7 @@ export default function TabHomeScreen() {
 
             {!!imageUri && <Image source={{ uri: imageUri }} style={styles.preview} />}
 
-            <View style={[styles.row, { marginTop: 14 }]}>
+            <View style={[styles.row, { marginTop: 20 }]}>
               <TouchableOpacity
                 style={[styles.actionBtn, styles.cancelBtn]}
                 onPress={() => {
@@ -344,12 +429,20 @@ export default function TabHomeScreen() {
                   setEditingId(null);
                   resetForm();
                 }}
+                activeOpacity={0.7}
               >
-                <Text style={[styles.actionText, { color: "#111" }]}>Cancel</Text>
+                <Text style={styles.cancelBtnText}>Cancel</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={[styles.actionBtn, styles.saveBtn]} onPress={saveItem}>
-                <Text style={styles.actionText}>{editingId ? "Update" : "Save"}</Text>
+              <TouchableOpacity onPress={saveItem} activeOpacity={0.8} style={{ flex: 1, marginLeft: 12 }}>
+                <LinearGradient
+                  colors={gradients.primary}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={[styles.actionBtn, styles.saveBtn]}
+                >
+                  <Text style={styles.actionText}>{editingId ? "Update" : "Save"}</Text>
+                </LinearGradient>
               </TouchableOpacity>
             </View>
 
