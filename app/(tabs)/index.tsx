@@ -334,16 +334,6 @@ export default function TabHomeScreen() {
             </View>
 
 
-            {showDatePicker && (
-              <DateTimePicker
-                value={expiryDate ? new Date(expiryDate) : new Date()}
-                mode="date"
-                display="default"
-                onChange={onChangeDate}
-              />
-            )}
-
-
             <Text style={styles.label}>Image (optional)</Text>
             <View style={styles.row}>
               <TouchableOpacity style={styles.smallBtn} onPress={pickFromGallery}>
