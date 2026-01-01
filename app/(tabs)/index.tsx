@@ -10,13 +10,21 @@ import {
   FlatList,
   Image,
   Modal,
+  PanResponder,
   Pressable,
+  ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 import "react-native-get-random-values";
+import Animated, {
+  runOnJS,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { v4 as uuidv4 } from "uuid";
 
 type DueItem = {
@@ -30,10 +38,254 @@ type DueItem = {
 
 const STORAGE_KEY = "DUEWISE_ITEMS_V1";
 
+// Modal component with swipe and tap-outside-to-close
+function ModalContent({
+  onClose,
+  editingId,
+  title,
+  setTitle,
+  note,
+  setNote,
+  expiryDate,
+  setExpiryDate,
+  imageUri,
+  setImageUri,
+  showDatePicker,
+  setShowDatePicker,
+  quickSetExpiry,
+  pickFromGallery,
+  captureWithCamera,
+  saveItem,
+  formatDate,
+}: {
+  onClose: () => void;
+  editingId: string | null;
+  title: string;
+  setTitle: (text: string) => void;
+  note: string;
+  setNote: (text: string) => void;
+  expiryDate: string;
+  setExpiryDate: (date: string) => void;
+  imageUri: string;
+  setImageUri: (uri: string) => void;
+  showDatePicker: boolean;
+  setShowDatePicker: (show: boolean) => void;
+  quickSetExpiry: (days: number) => void;
+  pickFromGallery: () => Promise<void>;
+  captureWithCamera: () => Promise<void>;
+  saveItem: () => Promise<void>;
+  formatDate: (iso?: string) => string;
+}) {
+  const [showImageOptions, setShowImageOptions] = React.useState(false);
+  const translateY = useSharedValue(0);
+  const opacity = useSharedValue(1);
+
+  const panResponder = React.useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gestureState) => {
+        // Only respond to downward swipes
+        return gestureState.dy > 10;
+      },
+      onPanResponderGrant: () => {
+        translateY.value = 0;
+        opacity.value = 1;
+      },
+      onPanResponderMove: (_, gestureState) => {
+        // Only allow downward swipes
+        if (gestureState.dy > 0) {
+          translateY.value = gestureState.dy;
+          opacity.value = Math.max(0.3, 1 - gestureState.dy / 300);
+        }
+      },
+      onPanResponderRelease: (_, gestureState) => {
+        // If swiped down more than 100px, close modal
+        if (gestureState.dy > 100 || gestureState.vy > 0.5) {
+          // Fast linear animation for closing
+          translateY.value = withTiming(500, { duration: 150 }, () => {
+            runOnJS(onClose)();
+          });
+          opacity.value = withTiming(0, { duration: 150 });
+        } else {
+          // Quick snap back to original position
+          translateY.value = withTiming(0, { duration: 200 });
+          opacity.value = withTiming(1, { duration: 200 });
+        }
+      },
+    })
+  ).current;
+
+  const animatedStyle = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateY: translateY.value }],
+      opacity: opacity.value,
+    };
+  });
+
+  return (
+    <View style={styles.modalBackdrop}>
+      <Pressable style={{ flex: 1 }} onPress={onClose} />
+      <Animated.View 
+        style={animatedStyle}
+        {...panResponder.panHandlers}
+      >
+          <View style={styles.modalCard}>
+              {/* Drag handle area - swipe from here */}
+              <View style={styles.modalDragHandle}>
+                <View style={styles.modalDragIndicator} />
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 12, marginBottom: 2 }}>
+                <LinearGradient
+                  colors={gradients.primary}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 18,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons 
+                    name={editingId ? "create-outline" : "add"} 
+                    size={20} 
+                    color="#fff" 
+                  />
+                </LinearGradient>
+                <Text style={styles.modalTitle}>{editingId ? "Edit Entry" : "Add Entry"}</Text>
+              </View>
+
+              <ScrollView 
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: 8 }}
+                nestedScrollEnabled={true}
+              >
+              <Text style={styles.label}>Title *</Text>
+              <TextInput
+                value={title}
+                onChangeText={setTitle}
+                placeholder="e.g., Car Insurance"
+                style={styles.input}
+              />
+
+              <Text style={styles.label}>Note</Text>
+              <TextInput
+                value={note}
+                onChangeText={setNote}
+                placeholder="Optional note"
+                style={[styles.input, styles.textarea]}
+                multiline
+              />
+
+              <Text style={styles.label}>Expiry date (optional)</Text>
+
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => setShowDatePicker(true)}
+                style={styles.dateRow}
+              >
+                <Text style={styles.dateRowLabel}>Select date</Text>
+                <Text style={styles.dateRowValue}>{expiryDate ? formatDate(expiryDate) : "No date"}</Text>
+              </TouchableOpacity>
+
+                <View style={[styles.row, { marginTop: 6, gap: 8, flexWrap: "wrap" }]}>
+                  <TouchableOpacity style={styles.smallBtn} onPress={() => quickSetExpiry(1)}>
+                    <Text style={styles.smallBtnText}>+1</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.smallBtn} onPress={() => quickSetExpiry(3)}>
+                    <Text style={styles.smallBtnText}>+3</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.smallBtn} onPress={() => quickSetExpiry(5)}>
+                    <Text style={styles.smallBtnText}>+5</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.smallBtn} onPress={() => quickSetExpiry(7)}>
+                    <Text style={styles.smallBtnText}>+7</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={styles.smallBtn} onPress={() => setExpiryDate("")}>
+                    <Text style={styles.smallBtnText}>Clear</Text>
+                  </TouchableOpacity>
+                </View>
+
+              <Text style={styles.label}>Image (optional)</Text>
+              <View style={styles.row}>
+                <TouchableOpacity 
+                  style={styles.imageBtn} 
+                  onPress={() => setShowImageOptions(!showImageOptions)}
+                >
+                  <Ionicons name="camera-outline" size={20} color={colors.primary} />
+                </TouchableOpacity>
+                {!!imageUri && (
+                  <TouchableOpacity 
+                    style={styles.imageRemoveBtn} 
+                    onPress={() => setImageUri("")}
+                  >
+                    <Ionicons name="close-circle" size={20} color={colors.danger} />
+                  </TouchableOpacity>
+                )}
+              </View>
+              
+              {showImageOptions && (
+                <View style={styles.imageOptionsContainer}>
+                  <TouchableOpacity 
+                    style={styles.imageOptionBtn}
+                    onPress={() => {
+                      setShowImageOptions(false);
+                      captureWithCamera();
+                    }}
+                  >
+                    <Ionicons name="camera" size={18} color={colors.primary} />
+                    <Text style={styles.imageOptionText}>Camera</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity 
+                    style={styles.imageOptionBtn}
+                    onPress={() => {
+                      setShowImageOptions(false);
+                      pickFromGallery();
+                    }}
+                  >
+                    <Ionicons name="images-outline" size={18} color={colors.primary} />
+                    <Text style={styles.imageOptionText}>Gallery</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {!!imageUri && <Image source={{ uri: imageUri }} style={styles.preview} />}
+              </ScrollView>
+
+              <View style={[styles.row, { marginTop: 10 }]}>
+                <TouchableOpacity
+                  style={[styles.actionBtn, styles.cancelBtn]}
+                  onPress={onClose}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.cancelBtnText}>Cancel</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity onPress={saveItem} activeOpacity={0.8} style={{ flex: 1, marginLeft: 12 }}>
+                  <LinearGradient
+                    colors={gradients.primary}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={[styles.actionBtn, styles.saveBtn]}
+                  >
+                    <Text style={styles.actionText}>{editingId ? "Update" : "Save"}</Text>
+                  </LinearGradient>
+                </TouchableOpacity>
+              </View>
+
+              <Text style={styles.hint}>Tip: swipe down or tap outside to close</Text>
+            </View>
+        </Animated.View>
+    </View>
+  );
+}
+
 export default function TabHomeScreen() {
   const [items, setItems] = useState<DueItem[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   // form
   const [title, setTitle] = useState("");
@@ -98,7 +350,7 @@ export default function TabHomeScreen() {
     }
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      allowsEditing: true,
+      allowsEditing: false,
       quality: 0.85,
     });
     if (!res.canceled) setImageUri(res.assets?.[0]?.uri || "");
@@ -111,7 +363,7 @@ export default function TabHomeScreen() {
       return;
     }
     const res = await ImagePicker.launchCameraAsync({
-      allowsEditing: true,
+      allowsEditing: false,
       quality: 0.85,
     });
     if (!res.canceled) setImageUri(res.assets?.[0]?.uri || "");
@@ -148,16 +400,18 @@ export default function TabHomeScreen() {
   }
 
   async function deleteItem(id: string) {
-    Alert.alert("Delete entry?", "This can’t be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          await persistItems(items.filter((x) => x.id !== id));
-        },
-      },
-    ]);
+    setDeleteConfirmId(id);
+  }
+
+  async function confirmDelete() {
+    if (deleteConfirmId) {
+      await persistItems(items.filter((x) => x.id !== deleteConfirmId));
+      setDeleteConfirmId(null);
+    }
+  }
+
+  function cancelDelete() {
+    setDeleteConfirmId(null);
   }
 
   function renderItem({ item }: { item: DueItem }) {
@@ -264,9 +518,7 @@ export default function TabHomeScreen() {
       );
   
       await persistItems(next);
-      setAddOpen(false);
-      setEditingId(null);
-      resetForm();
+      closeModal();
       return;
     }
   
@@ -280,8 +532,7 @@ export default function TabHomeScreen() {
     };
   
     await persistItems([newItem, ...items]);
-    setAddOpen(false);
-    resetForm();
+    closeModal();
   }
 
   function openEdit(item: DueItem) {
@@ -298,7 +549,12 @@ export default function TabHomeScreen() {
     resetForm();
     setAddOpen(true);
   }
-  
+
+  function closeModal() {
+    setAddOpen(false);
+    setEditingId(null);
+    resetForm();
+  }
   
 
   return (
@@ -358,98 +614,74 @@ export default function TabHomeScreen() {
       </View>
 
       {/* Add modal */}
-      <Modal visible={addOpen} animationType="slide" transparent>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{editingId ? "Edit Entry" : "Add Entry"}</Text>
+      <Modal visible={addOpen} animationType="none" transparent>
+        <ModalContent
+          onClose={closeModal}
+          editingId={editingId}
+          title={title}
+          setTitle={setTitle}
+          note={note}
+          setNote={setNote}
+          expiryDate={expiryDate}
+          setExpiryDate={setExpiryDate}
+          imageUri={imageUri}
+          setImageUri={setImageUri}
+          showDatePicker={showDatePicker}
+          setShowDatePicker={setShowDatePicker}
+          quickSetExpiry={quickSetExpiry}
+          pickFromGallery={pickFromGallery}
+          captureWithCamera={captureWithCamera}
+          saveItem={saveItem}
+          formatDate={formatDate}
+        />
+      </Modal>
 
-            <Text style={styles.label}>Title *</Text>
-            <TextInput
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g., Car Insurance"
-              style={styles.input}
-            />
-
-            <Text style={styles.label}>Note</Text>
-            <TextInput
-              value={note}
-              onChangeText={setNote}
-              placeholder="Optional note"
-              style={[styles.input, styles.textarea]}
-              multiline
-            />
-
-            <Text style={styles.label}>Expiry date (optional)</Text>
-
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => setShowDatePicker(true)}
-              style={styles.dateRow}
-            >
-              <Text style={styles.dateRowLabel}>Select date</Text>
-              <Text style={styles.dateRowValue}>{expiryDate ? formatDate(expiryDate) : "No date"}</Text>
-            </TouchableOpacity>
-
-            <View style={[styles.row, { marginTop: 10 }]}>
-              <TouchableOpacity style={styles.smallBtn} onPress={() => quickSetExpiry(7)}>
-                <Text style={styles.smallBtnText}>+7d</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.smallBtn} onPress={() => quickSetExpiry(30)}>
-                <Text style={styles.smallBtnText}>+30d</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.smallBtn} onPress={() => setExpiryDate("")}>
-                <Text style={styles.smallBtnText}>Clear</Text>
-              </TouchableOpacity>
+      {/* Delete confirmation modal */}
+      <Modal visible={!!deleteConfirmId} animationType="fade" transparent>
+        <View style={styles.deleteModalBackdrop}>
+          <Pressable style={{ flex: 1 }} onPress={cancelDelete} />
+          <View style={styles.deleteModalCard}>
+            <View style={styles.deleteModalIconContainer}>
+              <LinearGradient
+                colors={gradients.danger}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 0 }}
+                style={styles.deleteModalIcon}
+              >
+                <Ionicons name="trash-outline" size={32} color="#fff" />
+              </LinearGradient>
             </View>
-
-
-            <Text style={styles.label}>Image (optional)</Text>
-            <View style={styles.row}>
-              <TouchableOpacity style={styles.smallBtn} onPress={pickFromGallery}>
-                <Text style={styles.smallBtnText}>Gallery</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.smallBtn} onPress={captureWithCamera}>
-                <Text style={styles.smallBtnText}>Camera</Text>
-              </TouchableOpacity>
-              {!!imageUri && (
-                <TouchableOpacity style={styles.smallBtn} onPress={() => setImageUri("")}>
-                  <Text style={styles.smallBtnText}>Remove</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-
-            {!!imageUri && <Image source={{ uri: imageUri }} style={styles.preview} />}
-
-            <View style={[styles.row, { marginTop: 20 }]}>
+            <Text style={styles.deleteModalTitle}>Delete Entry?</Text>
+            <Text style={styles.deleteModalMessage}>
+              This action cannot be undone. The entry will be permanently deleted.
+            </Text>
+            <View style={styles.deleteModalActions}>
               <TouchableOpacity
-                style={[styles.actionBtn, styles.cancelBtn]}
-                onPress={() => {
-                  setAddOpen(false);
-                  setEditingId(null);
-                  resetForm();
-                }}
+                style={styles.deleteCancelBtn}
+                onPress={cancelDelete}
                 activeOpacity={0.7}
               >
-                <Text style={styles.cancelBtnText}>Cancel</Text>
+                <Text style={styles.deleteCancelText}>Cancel</Text>
               </TouchableOpacity>
-
-              <TouchableOpacity onPress={saveItem} activeOpacity={0.8} style={{ flex: 1, marginLeft: 12 }}>
+              <TouchableOpacity
+                style={styles.deleteConfirmBtn}
+                onPress={confirmDelete}
+                activeOpacity={0.8}
+              >
                 <LinearGradient
-                  colors={gradients.primary}
+                  colors={gradients.danger}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 0 }}
-                  style={[styles.actionBtn, styles.saveBtn]}
+                  style={styles.deleteConfirmGradient}
                 >
-                  <Text style={styles.actionText}>{editingId ? "Update" : "Save"}</Text>
+                  <Text style={styles.deleteConfirmText}>Delete</Text>
                 </LinearGradient>
               </TouchableOpacity>
             </View>
-
-            <Text style={styles.hint}>Tip: long-press an entry to delete it.</Text>
           </View>
         </View>
       </Modal>
+
       {showDatePicker && (
         <DateTimePicker
           value={expiryDate ? new Date(expiryDate) : new Date()}
